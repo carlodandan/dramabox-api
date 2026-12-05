@@ -2,16 +2,27 @@ import { DramaboxClient, config as defaultSdkConfig } from '@zhadev/dramabox';
 import { config } from '../config.js';
 
 /**
+ * Strips upstream dramaboxdb resize suffixes (e.g. @w=240&h=400) whose image-resizer
+ * Lambda fails with InvalidAccessKeyId XML instead of returning image bytes.
+ */
+export function normalizeCoverUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  return url.trim().replace(/(\.dramaboxdb\.com\/[^?#]*?)@[^/?#]+/i, '$1');
+}
+
+/**
  * Normalizes book entity across both sapi and webfic payloads.
  */
 function normalizeBook(book) {
   if (!book) return null;
+  const cover = normalizeCoverUrl(book.cover || book.coverWap || '');
+  const coverWap = normalizeCoverUrl(book.coverWap || book.cover || '');
   return {
     id: book.bookId || book.id,
     bookId: book.bookId || book.id,
     bookName: book.bookName || book.title || '',
-    cover: book.cover || book.coverWap || '',
-    coverWap: book.coverWap || book.cover || '',
+    cover,
+    coverWap,
     introduction: book.introduction || book.description || '',
     chapterCount: book.chapterCount || book.totalEpisodes || 0,
     totalEpisodes: book.totalEpisodes || book.chapterCount || 0,
@@ -55,7 +66,7 @@ async function fetchRealDramaChapters(bookId) {
       chapterIndex: ch.index !== undefined ? ch.index + 1 : i + 1,
       chapterName: ch.name || `Episode ${i + 1}`,
       title: ch.name || `Episode ${i + 1}`,
-      cover: ch.cover || '',
+      cover: normalizeCoverUrl(ch.cover || ''),
       duration: ch.duration || 0,
       isLocked: !ch.unlock,
       mp4: ch.mp4 || null,
@@ -479,6 +490,16 @@ export function createDramaboxService(options = {}, injectedClient = null) {
           });
         }
 
+        if (hasValidData) {
+          ['latest', 'trending', 'recommended'].forEach((key) => {
+            if (Array.isArray(res.data[key])) {
+              res.data[key] = res.data[key].map(normalizeBook);
+            } else if (Array.isArray(res.data[key]?.records)) {
+              res.data[key].records = res.data[key].records.map(normalizeBook);
+            }
+          });
+        }
+
         return wrapResult(res);
       } catch (err) {
         return { success: false, data: null, message: err.message };
@@ -552,6 +573,12 @@ export function createDramaboxService(options = {}, injectedClient = null) {
             }
           }
         }
+        if (res && res.success && res.data && !Array.isArray(res.data)) {
+          res.data = { ...res.data, ...normalizeBook(res.data) };
+          if (Array.isArray(res.data.recommends)) {
+            res.data.recommends = res.data.recommends.map(normalizeBook);
+          }
+        }
         return wrapResult(res);
       } catch (err) {
         return { success: false, data: null, message: err.message };
@@ -573,6 +600,9 @@ export function createDramaboxService(options = {}, injectedClient = null) {
           if (detailRes && detailRes.success && detailRes.data && Array.isArray(detailRes.data.recommends)) {
             return wrapResult({ success: true, data: detailRes.data.recommends });
           }
+        }
+        if (res && res.success && Array.isArray(res.data)) {
+          res.data = res.data.map(normalizeBook);
         }
         return wrapResult(res);
       } catch (err) {
@@ -624,6 +654,14 @@ export function createDramaboxService(options = {}, injectedClient = null) {
                 chapters
               }
             });
+          }
+        }
+
+        if (res && res.success && res.data) {
+          if (Array.isArray(res.data)) {
+            res.data = res.data.map(ch => (ch && typeof ch === 'object' && 'cover' in ch ? { ...ch, cover: normalizeCoverUrl(ch.cover) } : ch));
+          } else if (Array.isArray(res.data.chapters)) {
+            res.data.chapters = res.data.chapters.map(ch => (ch && typeof ch === 'object' && 'cover' in ch ? { ...ch, cover: normalizeCoverUrl(ch.cover) } : ch));
           }
         }
 

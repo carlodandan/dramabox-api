@@ -33,14 +33,25 @@ function jsonEnvelope(data, status = 200, message = 'Success', metadata = {}) {
   }, status);
 }
 
+/**
+ * Strips upstream dramaboxdb resize suffixes (e.g. @w=240&h=400) whose image-resizer
+ * Lambda fails with InvalidAccessKeyId XML instead of returning image bytes.
+ */
+export function normalizeCoverUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  return url.trim().replace(/(\.dramaboxdb\.com\/[^?#]*?)@[^/?#]+/i, '$1');
+}
+
 function normalizeBook(book, lang = 'in') {
   if (!book) return null;
+  const cover = normalizeCoverUrl(book.cover || book.coverWap || '');
+  const coverWap = normalizeCoverUrl(book.coverWap || book.cover || '');
   return {
     id: book.bookId || book.id,
     bookId: book.bookId || book.id,
     bookName: book.bookName || book.title || '',
-    cover: book.cover || book.coverWap || '',
-    coverWap: book.coverWap || book.cover || '',
+    cover,
+    coverWap,
     introduction: book.introduction || book.description || '',
     chapterCount: book.chapterCount || book.totalEpisodes || 0,
     totalEpisodes: book.totalEpisodes || book.chapterCount || 0,
@@ -157,7 +168,7 @@ async function fetchRealDramaChapters(bookId) {
       chapterId: ch.id,
       chapterIndex: ch.index !== undefined ? ch.index + 1 : i + 1,
       title: ch.name || `Episode ${i + 1}`,
-      cover: ch.cover || '',
+      cover: normalizeCoverUrl(ch.cover || ''),
       duration: ch.duration || 0,
       isLocked: !ch.unlock,
       mp4: ch.mp4 || null,

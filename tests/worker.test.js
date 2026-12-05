@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../_worker.js';
+import worker, { normalizeCoverUrl } from '../_worker.js';
 
 const mockEnv = {
   DRAMABOX_LANGUAGE: 'en'
@@ -160,6 +160,18 @@ test('Edge Worker: GET /api/drama/:bookId/stream-url/:episode returns exact zhad
   assert.ok(json.data.data.chapter.id);
   assert.ok(json.data.data.chapter.video.mp4.includes('.mp4'));
   assert.ok(json.data.data.chapter.video.m3u8 === null || typeof json.data.data.chapter.video.m3u8 === 'string');
+});
+
+test('Edge Worker: normalizeCoverUrl strips dramaboxdb resize suffixes and preserves other URLs', () => {
+  assert.equal(
+    normalizeCoverUrl('https://thwztchapter.dramaboxdb.com/data/cppartner/4x2/42x0/420x0/42000037614/42000037614.jpg@w=240&h=400'),
+    'https://thwztchapter.dramaboxdb.com/data/cppartner/4x2/42x0/420x0/42000037614/42000037614.jpg'
+  );
+  assert.equal(
+    normalizeCoverUrl('https://example.com/poster@2x.jpg'),
+    'https://example.com/poster@2x.jpg'
+  );
+  assert.equal(normalizeCoverUrl(''), '');
 });
 
 test('Edge Worker: returns 404 JSON for unknown routes', async () => {
