@@ -133,6 +133,49 @@ function formatStreamUrlPayload(bookId, allEps, chapterId, episodeIndex, mp4Url,
 const dramaChapterCache = new Map();
 
 /**
+ * Searches real DramaBox short dramas via dramaboxdb.com __NEXT_DATA__ search page.
+ */
+async function searchDramaBoxWeb(keyword, page = 1, pageSize = 20, lang = 'in') {
+  const query = String(keyword || '').trim();
+  if (!query) return [];
+
+  const pageNo = Math.max(1, Number(page) || 1);
+  const limit = Math.max(1, Number(pageSize) || 20);
+  const locales = lang && lang !== 'en' ? [lang, ''] : ['', 'in'];
+
+  for (const locale of locales) {
+    try {
+      const prefix = locale ? `/${encodeURIComponent(locale)}` : '';
+      const searchUrl = `https://www.dramaboxdb.com${prefix}/search?searchValue=${encodeURIComponent(query)}&page=${pageNo}`;
+      const res = await fetch(searchUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0'
+        }
+      });
+      if (!res.ok) continue;
+
+      const text = await res.text();
+      const tag = '<script id="__NEXT_DATA__" type="application/json">';
+      const idx = text.indexOf(tag);
+      if (idx === -1) continue;
+
+      const end = text.indexOf('</script>', idx);
+      if (end === -1) continue;
+
+      const data = JSON.parse(text.substring(idx + tag.length, end));
+      const rawList = data.props?.pageProps?.bookList;
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        return rawList.slice(0, limit).map(b => normalizeBook(b, locale || lang));
+      }
+    } catch (err) {
+      console.warn(`DramaBox web search failed for "${query}" (${locale || 'en'}):`, err.message);
+    }
+  }
+
+  return [];
+}
+
+/**
  * Fetches real drama chapter and episode video information from DramaBox edge.
  */
 async function fetchRealDramaChapters(bookId) {
@@ -399,13 +442,9 @@ export default {
         if (!keyword) {
           return jsonEnvelope([]);
         }
-        const json = await webficPost('/webfic/home/search', {
-          keyword,
-          pageNo: Number(url.searchParams.get('page') || 1),
-          pageSize: Number(url.searchParams.get('pageSize') || 20)
-        }, lang);
-
-        const list = (json?.data?.bookList || json?.data?.records || []).map(b => normalizeBook(b, lang));
+        const page = Number(url.searchParams.get('page') || 1);
+        const pageSize = Number(url.searchParams.get('pageSize') || 20);
+        const list = await searchDramaBoxWeb(keyword, page, pageSize, lang);
         return jsonEnvelope(list);
       }
 

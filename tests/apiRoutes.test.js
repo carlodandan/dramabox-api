@@ -94,3 +94,21 @@ test('GET /api/drama/:bookId/episode/:episode includes proxy streamUrl', async (
   assert.equal(res.body.success, true);
   assert.match(res.body.data.streamUrl, /\/api\/stream\/42000000001\/1/);
 });
+
+test('GET /api/search?q=title and /api/search/suggest?q=title return 200 via fallback without 403', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createApiRouter());
+
+  const searchRes = await request(app).get('/api/search?q=title&pageSize=5');
+  assert.equal(searchRes.status, 200);
+  assert.equal(searchRes.body.success, true);
+  assert.ok(Array.isArray(searchRes.body.data));
+  assert.ok(searchRes.body.data.length > 0 && searchRes.body.data.length <= 5);
+
+  const suggestRes = await request(app).get('/api/search/suggest?q=title');
+  assert.equal(suggestRes.status, 200);
+  assert.equal(suggestRes.body.success, true);
+  assert.ok(Array.isArray(suggestRes.body.data));
+  assert.ok(suggestRes.body.data.length > 0);
+});

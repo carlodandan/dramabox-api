@@ -11,6 +11,7 @@ test('createDramaboxService exposes all required interface methods', () => {
   assert.equal(typeof service.getCategories, 'function');
   assert.equal(typeof service.getCategoryDramas, 'function');
   assert.equal(typeof service.search, 'function');
+  assert.equal(typeof service.getSearchSuggestions, 'function');
   assert.equal(typeof service.getDramaDetail, 'function');
   assert.equal(typeof service.getChapters, 'function');
   assert.equal(typeof service.getStreamUrl, 'function');
@@ -144,4 +145,46 @@ test('createDramaboxService normalizes book and chapter cover URLs across respon
   const chRes = await service.getChapters('42000037614');
   assert.equal(chRes.success, true);
   assert.equal(chRes.data.chapters[0].cover, cleanCover);
+});
+
+test('createDramaboxService search, suggest, and popular fall back gracefully when sapi fails with 403', async () => {
+  const mockClient = {
+    searchDrama: async () => {
+      throw new Error('Token generation failed: HTTP 403');
+    },
+    suggestSearch: async () => ({
+      success: false,
+      data: null,
+      message: 'search suggest: Token generation failed: HTTP 403'
+    }),
+    getPopularSearch: async () => ({
+      success: false,
+      data: null,
+      message: 'fetch popular search: Token generation failed: HTTP 403'
+    }),
+    getTrending: async () => ({
+      success: true,
+      data: {
+        records: [{ bookId: '500', bookName: 'Trending Fallback', cover: 'https://thwztchapter.dramaboxdb.com/a.jpg@w=240&h=400' }]
+      }
+    })
+  };
+  const service = createDramaboxService({ language: 'in' }, mockClient);
+
+  const searchRes = await service.search('cinta', 1, 5);
+  assert.equal(searchRes.success, true);
+  assert.ok(Array.isArray(searchRes.data));
+  assert.ok(searchRes.data.length > 0 && searchRes.data.length <= 5, 'Expected 1..5 fallback search results');
+  assert.ok(searchRes.data[0].bookId);
+  assert.ok(searchRes.data[0].bookName);
+  assert.ok(!/@w=/i.test(searchRes.data[0].cover || ''));
+
+  const suggestRes = await service.getSearchSuggestions('cinta');
+  assert.equal(suggestRes.success, true);
+  assert.ok(Array.isArray(suggestRes.data));
+  assert.ok(suggestRes.data.length > 0);
+
+  const popularRes = await service.getPopularSearch();
+  assert.equal(popularRes.success, true);
+  assert.equal(popularRes.data.records[0].cover, 'https://thwztchapter.dramaboxdb.com/a.jpg');
 });

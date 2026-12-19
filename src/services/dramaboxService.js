@@ -37,6 +37,44 @@ function normalizeBook(book) {
 
 const nodeChapterCache = new Map();
 
+async function searchDramaBoxWeb(keyword, page = 1, pageSize = 20, lang = 'in') {
+  const query = String(keyword || '').trim();
+  if (!query) return [];
+
+  const pageNo = Math.max(1, Number(page) || 1);
+  const limit = Math.max(1, Number(pageSize) || 20);
+  const locales = lang && lang !== 'en' ? [lang, ''] : ['', 'in'];
+
+  for (const locale of locales) {
+    try {
+      const prefix = locale ? `/${encodeURIComponent(locale)}` : '';
+      const searchUrl = `https://www.dramaboxdb.com${prefix}/search?searchValue=${encodeURIComponent(query)}&page=${pageNo}`;
+      const res = await fetch(searchUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      });
+      if (!res.ok) continue;
+
+      const text = await res.text();
+      const tag = '<script id="__NEXT_DATA__" type="application/json">';
+      const idx = text.indexOf(tag);
+      if (idx === -1) continue;
+
+      const end = text.indexOf('</script>', idx);
+      if (end === -1) continue;
+
+      const data = JSON.parse(text.substring(idx + tag.length, end));
+      const rawList = data.props?.pageProps?.bookList;
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        return rawList.slice(0, limit).map(normalizeBook);
+      }
+    } catch {
+      // try next locale
+    }
+  }
+
+  return [];
+}
+
 async function fetchRealDramaChapters(bookId) {
   if (!bookId) return null;
   const cacheKey = String(bookId);
@@ -508,8 +546,26 @@ export function createDramaboxService(options = {}, injectedClient = null) {
 
     async searchDramas(keyword, page = 1, pageSize = 20) {
       try {
-        const res = await client.searchDrama(keyword, page, pageSize);
-        if (res && res.data && Array.isArray(res.data.records)) {
+        let res = null;
+        try {
+          res = await client.searchDrama(keyword, page, pageSize);
+        } catch {
+          // sapi failed (e.g. Akamai WAF 403)
+        }
+
+        const hasResults = res && res.success && (
+          (Array.isArray(res.data) && res.data.length > 0) ||
+          (Array.isArray(res.data?.records) && res.data.records.length > 0)
+        );
+
+        if (!hasResults) {
+          const webResults = await searchDramaBoxWeb(keyword, page, pageSize, serviceConfig.language);
+          return wrapResult({ success: true, data: webResults });
+        }
+
+        if (Array.isArray(res.data)) {
+          res.data = res.data.map(normalizeBook);
+        } else if (Array.isArray(res.data?.records)) {
           res.data.records = res.data.records.map(normalizeBook);
         }
         return wrapResult(res);
@@ -520,7 +576,20 @@ export function createDramaboxService(options = {}, injectedClient = null) {
 
     async suggestSearch(keyword) {
       try {
-        const res = await client.suggestSearch(keyword);
+        let res = null;
+        try {
+          res = await client.suggestSearch(keyword);
+        } catch {
+          // sapi failed (e.g. Akamai WAF 403)
+        }
+
+        const hasResults = res && res.success && Array.isArray(res.data) && res.data.length > 0;
+        if (!hasResults) {
+          const webResults = await searchDramaBoxWeb(keyword, 1, 10, serviceConfig.language);
+          return wrapResult({ success: true, data: webResults });
+        }
+
+        res.data = res.data.map(item => (item && typeof item === 'object' && 'cover' in item ? { ...item, cover: normalizeCoverUrl(item.cover) } : item));
         return wrapResult(res);
       } catch (err) {
         return { success: false, data: null, message: err.message };
@@ -529,10 +598,22 @@ export function createDramaboxService(options = {}, injectedClient = null) {
 
     async getPopularSearch() {
       try {
-        const res = await client.getPopularSearch();
+        let res = null;
+        try {
+          res = await client.getPopularSearch();
+        } catch {
+          // sapi failed (e.g. Akamai WAF 403)
+        }
+
+        const hasResults = res && res.success && Array.isArray(res.data) && res.data.length > 0;
+        if (!hasResults) {
+          return service.getTrending();
+        }
+
+        res.data = res.data.map(normalizeBook);
         return wrapResult(res);
       } catch (err) {
-        return { success: false, data: null, message: err.message };
+        return service.getTrending();
       }
     },
 
@@ -772,6 +853,7 @@ export function createDramaboxService(options = {}, injectedClient = null) {
   // Convenient aliases
   service.getCategoryDramas = service.getBooksByCategory;
   service.search = service.searchDramas;
+  service.getSearchSuggestions = service.suggestSearch;
 
   return service;
 }

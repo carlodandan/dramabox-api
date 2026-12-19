@@ -113,6 +113,20 @@ test('Edge Worker: GET /api/search with keyword returns results', async () => {
   const json = await res.json();
   assert.equal(json.success, true);
   assert.ok(Array.isArray(json.data));
+  assert.ok(json.data.length > 0, 'Expected non-empty search results for "cinta"');
+  assert.ok(json.data[0].bookId, 'Expected bookId on search result');
+  assert.ok(json.data[0].bookName, 'Expected bookName on search result');
+  assert.ok(!/@w=/i.test(json.data[0].cover || ''), 'Expected normalized cover URL');
+});
+
+test('Edge Worker: GET /api/search with q parameter and pageSize works', async () => {
+  const req = new Request('http://localhost/api/search?q=love&page=1&pageSize=5');
+  const res = await worker.fetch(req, mockEnv);
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.success, true);
+  assert.ok(Array.isArray(json.data));
+  assert.ok(json.data.length > 0 && json.data.length <= 5);
 });
 
 test('Edge Worker: GET /api/drama/:bookId returns drama details', async () => {
